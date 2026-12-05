@@ -1,0 +1,10 @@
+[tasks.build]
+description = "Build the Swift package"
+run = "swift build"
+
+[tasks.test]
+description = "Run the Swift checks and the script tests"
+run = [
+  "swift run AppUpdatesCoreChecks",
+  "scripts/test-scripts.sh",
+]
