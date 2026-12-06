@@ -123,6 +123,7 @@ fi
 
 # 3. Compare with the live feed.
 if [ "$CHECK_ONLY" -eq 0 ]; then mkdir -p "$OUT"; fi
+FEED_CHECKED=0
 if [ -n "$FEED" ]; then
   CODE="$(curl -sSL --max-time 30 -o "$WORK/feed.xml" -w '%{http_code}' "$FEED")" || CODE="000"
   case "$CODE" in
@@ -149,6 +150,8 @@ if [ -n "$FEED" ]; then
       ;;
     *) die "Could not read the feed (HTTP $CODE): $FEED" ;;
   esac
+  # Here the live feed was read, and it does not hold this build number.
+  FEED_CHECKED=1
 fi
 
 if [ "$CHECK_ONLY" -eq 1 ]; then echo "Checks passed. Nothing was written."; exit 0; fi
@@ -161,7 +164,16 @@ if [ -n "$DLURL" ]; then
   done
 fi
 if [ -e "$OUT/$ARCHIVE" ]; then
-  cmp -s "$ZIP" "$OUT/$ARCHIVE" || die "$OUT/$ARCHIVE exists with other content. A published build number must not change. Raise the build number."
+  if ! cmp -s "$ZIP" "$OUT/$ARCHIVE"; then
+    if [ "$FEED_CHECKED" -eq 1 ]; then
+      # The live feed does not hold this build number (the checks above passed),
+      # so the old local archive was never published. Replace it.
+      cp "$ZIP" "$OUT/$ARCHIVE"
+      echo "note: $OUT/$ARCHIVE was replaced. The live feed does not hold build $BUILD."
+    else
+      die "$OUT/$ARCHIVE exists with other content. A published build number must not change. If this build was never published, delete that file and run again. Or give --feed-url: then the script replaces the file when the live feed does not hold this build. Otherwise raise the build number."
+    fi
+  fi
 else
   cp "$ZIP" "$OUT/$ARCHIVE"
 fi

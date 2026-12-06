@@ -9,7 +9,9 @@
 # Usage: embed-sparkle.sh APP --framework PATH --identity ID [--keep-xpc] [--no-timestamp]
 #   APP             the .app bundle (it must exist)
 #   --framework     path of Sparkle.framework (see sparkle-tools.sh --framework)
-#   --identity      codesign identity, or "-" for ad-hoc (no timestamp then)
+#   --identity      codesign identity, or "-" for ad-hoc (no timestamp and no
+#                   hardened runtime then: library validation would refuse the
+#                   ad-hoc framework. Sign the app the same way.)
 #   --keep-xpc      keep the XPC services and sign them (sandboxed apps)
 #   --no-timestamp  sign with no secure timestamp (offline builds)
 #
@@ -17,7 +19,7 @@
 # This script does not sign the outer app. Sign it after this script.
 set -euo pipefail
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "error: $*" >&2; exit 1; }
 
 APP=""; FRAMEWORK=""; IDENTITY=""; KEEP_XPC=0; TIMESTAMP=1
@@ -40,9 +42,14 @@ done
 [ -d "$FRAMEWORK/Versions" ] || die "Not a framework: $FRAMEWORK. Run sparkle-tools.sh --framework to find it."
 
 # Build the codesign flags. An ad-hoc signature has no secure timestamp.
-SIGN=(codesign --force --options runtime --sign "$IDENTITY")
-if [ "$IDENTITY" != "-" ] && [ "$TIMESTAMP" -eq 1 ]; then
-  SIGN+=(--timestamp)
+# An ad-hoc signature has no hardened runtime either. The hardened runtime turns on
+# library validation: the app then refuses a framework with another Team ID, and an
+# ad-hoc framework has none. The app would fail at launch. It has no value for an
+# ad-hoc build, so it is used only with a real identity.
+SIGN=(codesign --force --sign "$IDENTITY")
+if [ "$IDENTITY" != "-" ]; then
+  SIGN+=(--options runtime)
+  if [ "$TIMESTAMP" -eq 1 ]; then SIGN+=(--timestamp); fi
 fi
 
 DEST="$APP/Contents/Frameworks/Sparkle.framework"

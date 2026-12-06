@@ -99,6 +99,8 @@ Order of work:
 Your executable must have the rpath `@executable_path/../Frameworks`, so it finds the framework. Add it with `-Xlinker -rpath -Xlinker @executable_path/../Frameworks` or with `install_name_tool -add_rpath`.
 Use `--identity -` for an ad-hoc signature (local tests only).
 
+With `--identity -` the script signs without the `--options runtime` flag. The hardened runtime turns on library validation, and an app with library validation refuses a framework with another Team ID. An ad-hoc framework has no Team ID, so the app fails at launch ("mapping process and mapped file (non-platform) have different Team IDs"). So for an ad-hoc build, sign the outer app without `--options runtime` too (`codesign --force --sign - MyApp.app`). Or give the app the entitlement `com.apple.security.cs.disable-library-validation`. With a real identity the script keeps `--options runtime`.
+
 ### e. Make the appcast for each release
 
 ```bash
@@ -244,7 +246,7 @@ Rules:
 - A check that the user starts with `checkForUpdates()` always runs, and Sparkle shows its own window.
 - Automatic download is off. The user must choose to install.
 - When the host is busy:
-  - Background checks are refused.
+  - Background checks are refused. `AppUpdater` holds one refused check. `hostActivityChanged()` runs it one time when the host is idle. It does not run it when the host is busy again, when an update session is in progress, or when automatic checks are off. Without this, a daily check that falls in a daily meeting would never run.
   - Sparkle's request to relaunch is postponed. The install runs when `hostActivityChanged()` finds the host idle.
   - A reminder is held until the host is idle.
 - Gentle reminders: for a scheduled update, `AppUpdater` calls your `remind` closure. Sparkle does not show its window.
@@ -298,7 +300,7 @@ Search order: `$SPARKLE_BIN`, then `DIR/artifacts/sparkle/Sparkle/bin`, then a s
 | Item | Meaning |
 | --- | --- |
 | `INFO_PLIST` | The Info.plist to change (must exist) |
-| `--env-file FILE` | Text file with `KEY=value` lines. Optional `export`, optional quotes, `#` comments. It is never run as shell code |
+| `--env-file FILE` | Text file with `KEY=value` lines. Optional `export`, optional quotes. A comment must be on its own line (a line that starts with `#`). A value with a space and then `#` is an error, because the comment would become part of the value. It is never run as shell code |
 | `--require` | No settings is an error |
 | `UPDATE_FEED_URL` | https URL of `appcast.xml`. `http` only for `localhost` or `127.0.0.1` (test builds; the script then also sets `NSAllowsLocalNetworking` and warns) |
 | `UPDATE_PUBLIC_ED_KEY` | base64 of 32 bytes |
@@ -320,7 +322,7 @@ The environment wins over the file, one variable at a time.
 | Exit codes | 0 done, 1 error, 2 wrong usage |
 
 By default the script removes the XPC services. A non-sandboxed app does not need them.
-It signs `Autoupdate`, `Updater.app` and the framework, in this order. It does not use `--deep`. It does not sign the outer app.
+It signs `Autoupdate`, `Updater.app` and the framework, in this order. With `--identity -` it uses no hardened runtime (see above). It does not use `--deep`. It does not sign the outer app.
 
 ### make-appcast.sh
 
@@ -338,7 +340,7 @@ It signs `Autoupdate`, `Updater.app` and the framework, in this order. It does n
 | `--download-url URL` | Full address of the zip. Use this or the prefix, not both. https (http only for `localhost` and `127.0.0.1`). The folder must hold no other zip |
 | `--account NAME` | Signing key in the login Keychain |
 | `--ed-key-file FILE` | File with the private key (base64 of a 32-byte seed). Use this or `--account`, not both |
-| `--feed-url URL` | The live feed. Refuse when the build number is not higher. A 404 means first release |
+| `--feed-url URL` | The live feed. Refuse when the build number is not higher. A 404 means first release. With this option, a local archive of the same build number with other bytes is replaced (the live feed does not hold it, so it was never published). Without this option the script refuses and says how to continue |
 | `--build-dir DIR` | SwiftPM build folder. Default `.build` |
 | `--keep N` | Keep N items in the feed. Default: all. Older zips move to `DIR/old_updates/` |
 | `--print-archive-name` | Print the archive name (`<CFBundleName>-<build>.zip`) and stop. Needs only `--zip` |

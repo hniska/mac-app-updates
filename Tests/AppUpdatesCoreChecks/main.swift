@@ -107,6 +107,28 @@ do {
   check(f.hostActivityChanged(busy: false) == [], "idle again: no repeat")
 }
 
+section("UpdateFlow: refused background check is held")
+do {
+  var f = UpdateFlow()
+  f.backgroundCheckRefused()
+  check(f.hostActivityChanged(busy: true) == [], "busy: held check does not run")
+  check(f.hostActivityChanged(busy: false) == [.runHeldCheck], "idle: held check runs")
+  check(f.hostActivityChanged(busy: false) == [], "held check runs one time")
+  var g = UpdateFlow()
+  check(g.hostActivityChanged(busy: false) == [], "no refused check: no held check")
+  g.backgroundCheckRefused()
+  check(g.hostActivityChanged(busy: false, sessionInProgress: true) == [], "session in progress: no held check")
+  check(g.hostActivityChanged(busy: false) == [], "session in progress: held check is dropped")
+  var h = UpdateFlow()
+  h.backgroundCheckRefused()
+  check(h.hostActivityChanged(busy: false, automaticChecksEnabled: false) == [], "automatic checks off: no held check")
+  check(h.hostActivityChanged(busy: false) == [], "automatic checks off: held check is dropped")
+  var i = UpdateFlow()
+  i.backgroundCheckRefused()
+  i.backgroundCheckRefused()
+  check(i.hostActivityChanged(busy: false) == [.runHeldCheck], "two refused checks: one held check")
+}
+
 section("UpdateFlow: remind failed")
 do {
   var f = UpdateFlow()

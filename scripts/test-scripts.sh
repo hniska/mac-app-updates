@@ -98,6 +98,23 @@ run env -u UPDATE_PUBLIC_ED_KEY UPDATE_FEED_URL="$FEED" "$WUK" "$P"
 expect_rc "only feed: exit 1" 1
 expect_out "only feed: names missing key" "UPDATE_PUBLIC_ED_KEY"
 
+# An inline comment in the env file is not supported. It must fail early.
+printf 'UPDATE_FEED_URL=%s   # my feed\nUPDATE_PUBLIC_ED_KEY=%s\n' "$FEED" "$KEY32" > "$D/inline.env"
+new_plist "$P"
+run env -u UPDATE_FEED_URL -u UPDATE_PUBLIC_ED_KEY "$WUK" "$P" --env-file "$D/inline.env"
+expect_rc "env file inline comment: exit 1" 1
+expect_out "env file inline comment: message" "Comments must be on their own line"
+expect_out "env file inline comment: names the variable" "UPDATE_FEED_URL"
+printf '# my feed\nUPDATE_FEED_URL=%s\nUPDATE_PUBLIC_ED_KEY=%s\n' "$FEED" "$KEY32" > "$D/own.env"
+new_plist "$P"
+run env -u UPDATE_FEED_URL -u UPDATE_PUBLIC_ED_KEY "$WUK" "$P" --env-file "$D/own.env"
+expect_rc "env file comment on own line: exit 0" 0
+printf 'UPDATE_FEED_URL=%s#frag\nUPDATE_PUBLIC_ED_KEY=%s\n' "$FEED" "$KEY32" > "$D/hash.env"
+new_plist "$P"
+run env -u UPDATE_FEED_URL -u UPDATE_PUBLIC_ED_KEY "$WUK" "$P" --env-file "$D/hash.env"
+expect_false "env file hash with no space: not an inline comment" bash -c "echo '$OUT' | grep -q 'own line'"
+new_plist "$P"
+
 run env -u UPDATE_FEED_URL UPDATE_PUBLIC_ED_KEY="$KEY32" "$WUK" "$P"
 expect_rc "only key: exit 1" 1
 expect_out "only key: names missing feed" "UPDATE_FEED_URL"
@@ -243,8 +260,26 @@ expect_true "symlink Sparkle kept" test -L "$FW/Sparkle"
 expect_false "XPC folder removed" test -e "$FW/Versions/B/XPCServices"
 expect_false "XPC symlink removed" test -L "$FW/XPCServices"
 expect_true "framework verifies (strict)" codesign --verify --strict "$FW"
-expect_true "Autoupdate has hardened runtime" bash -c "codesign -dvv '$FW/Versions/B/Autoupdate' 2>&1 | grep -q 'flags=.*runtime'"
-expect_true "Updater.app has hardened runtime" bash -c "codesign -dvv '$FW/Versions/B/Updater.app' 2>&1 | grep -q 'flags=.*runtime'"
+# Ad-hoc: no hardened runtime. Library validation would refuse an ad-hoc framework.
+expect_false "ad-hoc: Autoupdate has no hardened runtime" bash -c "codesign -dvv '$FW/Versions/B/Autoupdate' 2>&1 | grep -q 'flags=.*runtime'"
+expect_false "ad-hoc: Updater.app has no hardened runtime" bash -c "codesign -dvv '$FW/Versions/B/Updater.app' 2>&1 | grep -q 'flags=.*runtime'"
+expect_false "ad-hoc: framework has no hardened runtime" bash -c "codesign -dvv '$FW' 2>&1 | grep -q 'flags=.*runtime'"
+expect_true "ad-hoc: framework is ad-hoc signed" bash -c "codesign -dvv '$FW' 2>&1 | grep -q 'flags=0x2(adhoc)'"
+# A real identity keeps the hardened runtime. A stub codesign records the arguments.
+STUB="$T/stub-bin"; mkdir -p "$STUB"
+cat > "$STUB/codesign" <<'STUBEOF'
+#!/bin/sh
+echo "$@" >> "$CODESIGN_LOG"
+exit 0
+STUBEOF
+chmod +x "$STUB/codesign"
+APPR="$(make_app "$E" FakeReal)"
+export CODESIGN_LOG="$T/codesign.log"; : > "$CODESIGN_LOG"
+run env PATH="$STUB:$PATH" "$EMBED" "$APPR" --framework "$FRAMEWORK" --identity "Fake Identity" --no-timestamp
+expect_rc "real identity (stub codesign): exit 0" 0
+expect_eq "real identity: every sign call has --options runtime" \
+  "$(grep -c -- '--sign' "$CODESIGN_LOG")" "$(grep -c -- '--options runtime' "$CODESIGN_LOG")"
+expect_true "real identity: sign calls happened" grep -q -- '--sign Fake Identity' "$CODESIGN_LOG"
 codesign -s - -f "$APP" >/dev/null 2>&1
 expect_true "outer app verifies (deep, strict)" codesign --verify --deep --strict "$APP"
 run "$EMBED" "$APP" --framework "$FRAMEWORK" --identity -
@@ -371,6 +406,37 @@ echo "different bytes" > "$K/out-diff/MyApp-1000.zip"
 run "$APPCAST" --zip "$Z1000" --out "$K/out-diff" --download-url-prefix "$PREFIX" --ed-key-file "$K/key"
 expect_fail "replacing a different archive: refused"
 expect_eq "refused: old archive unchanged" "$(cat "$K/out-diff/MyApp-1000.zip")" "different bytes"
+expect_out "refused: message says how to go on" "delete"
+
+# Same build number, other zip bytes, never published: the live feed does not hold it.
+Z1003A="$(make_zip MyApp 1003 1.0.3a)"
+Z1003B="$(make_zip MyApp 1003 1.0.3b)"
+expect_true "test setup: the two 1003 zips differ" bash -c "! cmp -s '$Z1003A' '$Z1003B'"
+O6="$K/out-redo"
+run "$APPCAST" --zip "$Z1003A" --out "$O6" --download-url-prefix "$PREFIX" --ed-key-file "$K/key" --feed-url "$SERVED"
+expect_rc "redo: first run exit 0" 0
+run "$APPCAST" --zip "$Z1003B" --out "$O6" --download-url-prefix "$PREFIX" --ed-key-file "$K/key" --feed-url "$SERVED"
+expect_rc "redo with feed-url: other bytes replace the unpublished archive" 0
+expect_out "redo: one-line note" "replaced"
+expect_true "redo: archive holds the new bytes" cmp -s "$Z1003B" "$O6/MyApp-1003.zip"
+expect_eq "redo: still one item for 1003" "$(versions "$O6")" "1003 1001 1000 "
+expect_true "redo: feed signature verifies" "$BIN/sign_update" --verify --ed-key-file "$K/key" "$O6/appcast.xml"
+# Without --feed-url the refusal stays.
+O7="$K/out-redo-nofeed"
+run "$APPCAST" --zip "$Z1003A" --out "$O7" --download-url-prefix "$PREFIX" --ed-key-file "$K/key"
+expect_rc "redo no feed: first run exit 0" 0
+run "$APPCAST" --zip "$Z1003B" --out "$O7" --download-url-prefix "$PREFIX" --ed-key-file "$K/key"
+expect_fail "redo without feed-url: refused"
+expect_true "redo without feed-url: archive unchanged" cmp -s "$Z1003A" "$O7/MyApp-1003.zip"
+# A leftover archive of the same build in old_updates/ must not break the run.
+O8="$K/out-redo-old"
+mkdir -p "$O8/old_updates"
+echo "old leftover" > "$O8/old_updates/MyApp-1003.zip"
+run "$APPCAST" --zip "$Z1003A" --out "$O8" --download-url-prefix "$PREFIX" --ed-key-file "$K/key" --feed-url "$SERVED"
+expect_rc "old_updates leftover: first run exit 0" 0
+run "$APPCAST" --zip "$Z1003B" --out "$O8" --download-url-prefix "$PREFIX" --ed-key-file "$K/key" --feed-url "$SERVED"
+expect_rc "old_updates leftover: redo exit 0" 0
+expect_eq "old_updates leftover: one item for 1003" "$(versions "$O8")" "1003 1001 1000 "
 
 run "$APPCAST" --zip "$Z1000" --out "$K/out-wrongkey" --download-url-prefix "$PREFIX" --ed-key-file "$K/other-key"
 expect_fail "key file does not match app key: refused"

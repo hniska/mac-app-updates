@@ -75,6 +75,28 @@ setting() {
   printf '%s' "$val"
 }
 
+# An inline comment is not supported: the value would hold the comment text.
+# Fail early, so a wrong feed URL does not reach the app.
+check_no_inline_comment() {
+  local name="$1" line val
+  [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="$(trim "$line")"
+    case "$line" in ''|'#'*) continue ;; esac
+    case "$line" in
+      export[[:space:]]*) line="$(trim "${line#export}")" ;;
+    esac
+    case "$line" in *=*) ;; *) continue ;; esac
+    [ "$(trim "${line%%=*}")" = "$name" ] || continue
+    val="$(trim "${line#*=}")"
+    case "$val" in
+      *[[:space:]]'#'*) die "$name in $ENV_FILE has a space and then '#'. Comments must be on their own line. Remove the text that follows the value." ;;
+    esac
+  done < "$ENV_FILE"
+}
+check_no_inline_comment UPDATE_FEED_URL
+check_no_inline_comment UPDATE_PUBLIC_ED_KEY
+
 FEED="$(setting UPDATE_FEED_URL)"
 KEY="$(setting UPDATE_PUBLIC_ED_KEY)"
 

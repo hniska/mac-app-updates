@@ -12,7 +12,7 @@ It has no UI, no hosting and no upload code. The host app writes its own menu it
 
 ```bash
 swift build                      # build the package
-swift run AppUpdatesCoreChecks   # unit checks (85 at the time of writing)
+swift run AppUpdatesCoreChecks   # unit checks (94 at the time of writing)
 scripts/test-scripts.sh          # tests for the shell scripts (offline, ad-hoc signing only)
 mise run test                    # both test commands
 ```
@@ -42,6 +42,10 @@ Each rule has a reason. Do not break a rule without the user's approval.
 - **No `unsafeFlags` in `Package.swift`.** Reason: SwiftPM refuses them in a versioned dependency.
 - **No UI code and no upload code here.** Reason: the repo must stay small and must not decide how the host looks or where it publishes. `publish-update.sh` has no upload code of its own. It calls an executable that the user gives (one argument, never through a shell) and reads the URL from the last non-empty stdout line.
 - **Scripts:** keep them bash 3.2 compatible (the macOS default). Parse env files as text and never `source` them. Never use `codesign --deep`: the Sparkle Downloader service has its own entitlements.
+- **A refused background check is held, not lost.** Sparkle counts a refused scheduled check as done. `UpdateFlow.backgroundCheckRefused()` keeps a flag, and `hostActivityChanged(busy:sessionInProgress:automaticChecksEnabled:)` returns `.runHeldCheck` one time. `AppUpdater` runs `checkForUpdatesInBackground()`.
+- **Ad-hoc signing has no hardened runtime.** `embed-sparkle.sh` adds `--options runtime` only for a real identity, because library validation refuses an ad-hoc framework.
+- **No inline comments in env files.** `write-update-keys.sh` fails on a value with a space and then `#`.
+- **Same build, other bytes.** `make-appcast.sh` replaces the local archive only when `--feed-url` shows that the live feed does not hold the build.
 - **Sparkle is pinned** to 2.10.0 (`exact:` in `Package.swift`). The scripts depend on the framework layout (`Versions/Current`, `Autoupdate`, `Updater.app`, `XPCServices`). A Sparkle upgrade needs `scripts/test-scripts.sh` and an end-to-end test in a real app.
 
 ## Not verified yet

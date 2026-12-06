@@ -13,6 +13,8 @@ public struct UpdateFlow: Equatable, Sendable {
     case runPostponedInstall
     /// Remove the reminder from the screen.
     case clearReminder
+    /// A scheduled check was refused while the host was busy. Run it now, one time.
+    case runHeldCheck
   }
 
   /// The version of a scheduled update that waits for the user.
@@ -25,6 +27,9 @@ public struct UpdateFlow: Equatable, Sendable {
   private var fallbackWaiting = false
   /// Sparkle asked to postpone the install and the host was busy.
   private var installPostponed = false
+  /// A scheduled check was refused because the host was busy. Sparkle counts it as done,
+  /// so it would not run again for a full interval.
+  private var checkHeld = false
 
   public init() {}
 
@@ -52,10 +57,23 @@ public struct UpdateFlow: Equatable, Sendable {
     return [.showSparkleWindow]
   }
 
+  /// Sparkle started a scheduled (background) check and the host was busy, so it was refused.
+  public mutating func backgroundCheckRefused() {
+    checkHeld = true
+  }
+
   /// The host started or ended work. Each held thing runs once, and only when the host is idle.
-  public mutating func hostActivityChanged(busy: Bool) -> [Action] {
+  /// `sessionInProgress`: Sparkle already shows an update or runs a check, so a held check
+  /// has no use and is dropped. `automaticChecksEnabled`: when off, a held check is dropped.
+  public mutating func hostActivityChanged(
+    busy: Bool, sessionInProgress: Bool = false, automaticChecksEnabled: Bool = true
+  ) -> [Action] {
     if busy { return [] }
     var actions: [Action] = []
+    if checkHeld {
+      checkHeld = false
+      if automaticChecksEnabled && !sessionInProgress { actions.append(.runHeldCheck) }
+    }
     if installPostponed {
       installPostponed = false
       actions.append(.runPostponedInstall)

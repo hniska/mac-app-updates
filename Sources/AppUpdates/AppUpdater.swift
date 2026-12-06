@@ -111,7 +111,11 @@ public final class AppUpdater: NSObject {
   /// The host calls this when work starts or ends. It reads `hostIsBusy` again.
   /// It is safe to call it many times: each held thing runs once.
   public func hostActivityChanged() {
-    run(flow.hostActivityChanged(busy: hostIsBusy()))
+    let updater = controller?.updater
+    run(flow.hostActivityChanged(
+      busy: hostIsBusy(),
+      sessionInProgress: updater?.sessionInProgress ?? false,
+      automaticChecksEnabled: updater?.automaticallyChecksForUpdates ?? false))
   }
 
   // MARK: Actions
@@ -133,6 +137,9 @@ public final class AppUpdater: NSObject {
         install()
       case .clearReminder:
         clearReminder()
+      case .runHeldCheck:
+        log.info("Host is idle. Running the scheduled check that was refused")
+        controller?.updater.checkForUpdatesInBackground()
       }
     }
     settings.pendingVersion = flow.pendingVersion
@@ -156,10 +163,12 @@ extension AppUpdater: SPUUpdaterDelegate {
   public func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
     // Only a check that the user started may run while the host is busy.
     guard updateCheck != .updates, hostIsBusy() else { return }
-    log.info("Update check refused: the host is busy")
+    log.info("Update check refused: the host is busy. It runs again when the host is idle")
+    // Sparkle counts a refused check as done. The flow holds it and runs it when idle.
+    if updateCheck == .updatesInBackground { flow.backgroundCheckRefused() }
     throw NSError(
       domain: "AppUpdates", code: 1,
-      userInfo: [NSLocalizedDescriptionKey: "The app is busy. The update check waits."])
+      userInfo: [NSLocalizedDescriptionKey: "The app is busy. The update check runs when the app is idle."])
   }
 
   // SPUUpdaterDelegate.h:356

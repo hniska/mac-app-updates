@@ -112,9 +112,11 @@ echo "  same SHA-256 on the host."
 
 # 4. Write the signed feed.
 echo "Step 4 of 6: writing the signed feed."
-"${MAKE[@]}" --zip "$ZIP" --out "$STAGE" --download-url "$ZIP_URL" "${KEYARGS[@]}" --build-dir "$BUILD_DIR" \
-  ${FEED:+--feed-url "$FEED"} ${KEEP:+--keep "$KEEP"} >/dev/null \
-  || die "make-appcast.sh failed. The feed was not uploaded. Run it by hand to see the message."
+if ! "${MAKE[@]}" --zip "$ZIP" --out "$STAGE" --download-url "$ZIP_URL" "${KEYARGS[@]}" --build-dir "$BUILD_DIR" \
+  ${FEED:+--feed-url "$FEED"} ${KEEP:+--keep "$KEEP"} > "$WORK/appcast.out" 2>&1; then
+  sed 's/^/  /' "$WORK/appcast.out" >&2
+  die "make-appcast.sh failed. The feed was not uploaded."
+fi
 cp "$STAGE/appcast.xml" "$OUT/appcast.xml"
 
 # 5. Upload the feed.
