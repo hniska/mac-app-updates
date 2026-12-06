@@ -1,6 +1,7 @@
 # CLAUDE.md
 
 Guide for a coding agent that works in this repo.
+To add the package to an app, read `AGENTS.md`. Keep that file correct when a rule or a script interface changes.
 
 ## What this repo is
 
@@ -48,14 +49,15 @@ Each rule has a reason. Do not break a rule without the user's approval.
 - **Same build, other bytes.** `make-appcast.sh` replaces the local archive only when `--feed-url` shows that the live feed does not hold the build.
 - **Sparkle is pinned** to 2.10.0 (`exact:` in `Package.swift`). The scripts depend on the framework layout (`Versions/Current`, `Autoupdate`, `Updater.app`, `XPCServices`). A Sparkle upgrade needs `scripts/test-scripts.sh` and an end-to-end test in a real app.
 
+## Verified in a real app
+
+On 6 Dec 2026, in the app RecordMeeting (Developer ID, notarized): a full update (find, download, verify, install, relaunch), the refusal of a changed feed and of a zip signed with a different key, and a release signed through the `--account` path with a login Keychain key. The tests in this repo do not repeat these: they cover the Core decisions and the scripts, with ad-hoc signing only.
+
 ## Not verified yet
 
 The code and the tests do not prove these points. Say so in any text that you write about them.
 
-- A full update with real Sparkle (find, download, verify, install, relaunch) in a real app. The tests cover only the Core decisions and the scripts.
 - The claim that an app with a Developer ID and notarization keeps its privacy permissions across updates, and that an ad-hoc signed app loses them. This is an expectation.
-- Signing with a real identity (`--identity` with a Developer ID, `--timestamp`). The script tests use ad-hoc only.
-- The `--account` path with a real login Keychain key. `scripts/test-scripts.sh` skips the positive case.
 - The `--keep-xpc` result in a real sandboxed app.
 - The list of paths where Sparkle does not call the postpone callback. It comes from the Sparkle headers as quoted in the `AppUpdater.swift` doc comment. It is not tested.
 - The Sparkle claims in the `AppUpdater.swift` comments: delegate methods run on the main thread; `SUAllowsAutomaticUpdates` = NO makes Sparkle ignore the setter and hide the checkbox.

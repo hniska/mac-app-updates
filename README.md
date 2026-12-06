@@ -2,6 +2,8 @@
 
 A small auto-update layer on [Sparkle 2](https://sparkle-project.org) for macOS apps.
 
+A coding agent that adds this package to an app: read [AGENTS.md](AGENTS.md) first.
+
 ## 1. What it is
 
 **The person who compiles the app sets their own feed URL and public key at build time. Their binary gets their updates.**
